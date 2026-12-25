@@ -425,7 +425,7 @@
     progress = clamp((event.detail - 1) / last);
     window.scrollTo({top: window.scrollY + hero.getBoundingClientRect().top + progress * distance, behavior:'instant'});
     requestRender();
-    footer.querySelector('.gallery-shortcut').focus({preventScroll:true});
+    hero.focus({preventScroll:true});
   });
   window.addEventListener('wheel', event => {
     if (event.deltaY && !event.ctrlKey) scrub();

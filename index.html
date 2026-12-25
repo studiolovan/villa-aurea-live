@@ -9,9 +9,9 @@
   <link rel="icon" type="image/svg+xml" href="monogram.svg">
   <link rel="preload" as="image" type="image/avif" href="portrait.avif" media="(max-aspect-ratio: 3/4)" fetchpriority="high">
   <link rel="preload" as="image" type="image/avif" href="landscape.avif" media="(aspect-ratio > 3/4)" fetchpriority="high">
-  <link rel="stylesheet" href="hero.css?v=stream3">
+  <link rel="stylesheet" href="hero.css?v=stream4">
   <link rel="stylesheet" href="estate.css">
-  <script src="hero.js?v=stream3" defer></script>
+  <script src="hero.js?v=stream4" defer></script>
   <script src="estate.js" defer></script>
 </head>
 <body>
@@ -41,7 +41,7 @@
     </div>
   </header>
   <main>
-    <section class="villa" id="tour" aria-labelledby="villa-title">
+    <section class="villa" id="tour" aria-labelledby="villa-title" tabindex="-1">
       <div class="villa__stage">
         <picture>
           <source type="image/avif" media="(max-aspect-ratio: 3/4)" srcset="portrait.avif">
@@ -62,9 +62,6 @@
             <span class="tour-place"></span>
             <svg aria-hidden="true" viewBox="0 0 20 28"><path d="M10 1v25m-7-7 7 7 7-7"/></svg>
           </a>
-          <button class="gallery-shortcut" data-gallery="0" type="button">
-            <span>View gallery</span><span class="photo-stack"><img src="gallery-thumb.webp" alt="" width="80" height="52" fetchpriority="low"></span>
-          </button>
         </div>
         <div class="tour-progress" aria-hidden="true"></div>
       </div>
