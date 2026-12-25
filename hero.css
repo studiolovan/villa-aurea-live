@@ -133,20 +133,6 @@
   min-height: 46px;
   text-shadow: inherit;
 }
-.play-action { grid-area: 1/1; justify-self:start; }
-.play-disc {
-  border: 1px solid #ffffffca;
-  border-radius: 50%;
-  width: clamp(52px,4.25vw,74px);
-  aspect-ratio: 1;
-  display: grid;
-  place-items: center;
-  background: #15211d24;
-  backdrop-filter: blur(6px);
-  transition: background .2s, color .2s;
-}
-.play-disc svg { width: 18px; height:18px; }
-.play-disc path[fill] { stroke-width: 1; }
 .tour-center {
   grid-area: 1/2;
   pointer-events: auto;
@@ -192,7 +178,6 @@
 }
 
 @media (hover:hover) {
-  .play-action:hover .play-disc { background: white; color:var(--text); }
   .gallery-shortcut:hover .photo-stack { transform:translateY(-4px) rotate(-5deg); }
 }
 @media (max-width:740px){
@@ -204,7 +189,6 @@
   .tour-tools button{gap:10px;font-size:13px;}
   .tour-center {display:none}
   .gallery-shortcut {grid-area:1/2}
-  .play-disc {width:44px;}
   .photo-stack {width:48px;}
   .photo-stack img,.photo-stack::before {border-width:1px}
 }
@@ -214,7 +198,6 @@
   .villa h1 {font-size:min(10vw,10svh)}
   .villa__sky {height:max(10svh,calc(27svh - var(--mast)))}
   .tour-tools { bottom: 16px; }
-  .play-disc {width:44px}
   .photo-stack {width:55px}
 }
 @media (max-height:430px){.tour-center {display:none}}

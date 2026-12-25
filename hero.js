@@ -5,7 +5,6 @@
   const context = canvas.getContext('2d', { alpha: false });
   const intro = hero.querySelector('.villa__intro');
   const hint = hero.querySelector('.villa__hint');
-  const play = hero.querySelector('.villa__play');
   const assets = new URL('.', document.currentScript.src);
   const localFile = location.protocol === 'file:';
   const remote = !localFile && !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
@@ -287,7 +286,6 @@
   }
 
   const footer = hero.querySelector('.tour-tools');
-  const playLabel = play.querySelector('.tool-label');
   const status = hero.querySelector('.tour-place');
   const chapters = [[1,'Arrival'],[48,'Entrance'],[72,'Living room'],[110,'Kitchen & dining'],
     [153,'Bedroom'],[186,'Bathroom'],[238,'Pool terrace']];
@@ -374,8 +372,6 @@
       activeChapter = chapter;
       status.textContent = String(chapter+1).padStart(2,'0')+'  /  '+chapters[chapter][1];
     }
-    const mode = displayed >= last ? 'Replay tour' : displayed > 1 ? 'Continue tour' : 'Play tour';
-    if (playLabel.textContent !== mode) playLabel.textContent = mode;
     hero.style.setProperty('--progress', displayed / last);
     const exit = reduced.matches ? Number(progress > 0)
       : displayed > fadeFrame ? 1 : clamp(progress * last / fadeFrame);
@@ -389,7 +385,6 @@
     startTimer = undefined;
     playback = mode;
     if (mode !== 'playing') frames?.pause?.();
-    play.hidden = mode !== 'manual' && mode !== 'paused';
     if (reduced.matches && mode === 'manual') hint.hidden = true;
     previousTime = 0;
     requestRender();
@@ -420,14 +415,6 @@
     if (playback !== 'paused') setPlayback('manual');
   }
 
-  play.addEventListener('click', () => {
-    if (progress > 0.998 || hero.getBoundingClientRect().top < -distance) {
-      progress = 0;
-      window.scrollTo({ top: window.scrollY + hero.getBoundingClientRect().top, behavior: 'instant' });
-    }
-    setPlayback('playing');
-    if (!frames) setup();
-  });
   document.addEventListener('villa:pause', pauseTour);
   document.addEventListener('villa:seek', event => {
     takeOver();
@@ -438,7 +425,7 @@
     progress = clamp((event.detail - 1) / last);
     window.scrollTo({top: window.scrollY + hero.getBoundingClientRect().top + progress * distance, behavior:'instant'});
     requestRender();
-    play.focus({preventScroll:true});
+    footer.querySelector('.gallery-shortcut').focus({preventScroll:true});
   });
   window.addEventListener('wheel', event => {
     if (event.deltaY && !event.ctrlKey) scrub();
