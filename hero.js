@@ -205,7 +205,7 @@
       video.onprogress = video.oncanplaythrough = () => {
         if (this === frames && playback === 'opening') requestRender();
       };
-      video.onsuspend = video.onstalled = () => {
+      video.onsuspend = () => {
         // Some mobile browsers only read the metadata until play() is requested.
         this.preloadStopped = true;
         requestRender();
@@ -225,7 +225,10 @@
       const elapsed = (now - this.firstSample.time) / 1000;
       if (elapsed < 0.28) return buffered >= this.lead;
       const speed = (buffered - this.firstSample.buffered) / elapsed;
-      const needed = v.duration * (1 - 0.86 * speed);
+      // On marginal connections the first burst can overstate sustained speed.
+      // Keep a larger reserve for the final pool shot when throughput varies.
+      const margin = 0.58 + 0.28 * clamp((speed - 0.95) / 0.55);
+      const needed = v.duration * (1 - margin * speed);
       return buffered >= Math.max(this.lead, needed);
     }
 
