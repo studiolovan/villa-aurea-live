@@ -203,11 +203,57 @@
       this.video.pause();
     }
 
-    // Coalesce scroll events. Asking the decoder for every intermediate
-    // position before the last seek completes can keep it from painting.
-    seek(index) {
+    // Keep a fast drag from aborting an in-flight download on every tick.
+    // Use already buffered 4K frames while moving. Once input settles, seek
+    // directly to the requested frame even if a new byte range is needed.
+    bufferedIndex(index) {
       const v = this.video;
-      if (this.running || v.seeking || v.readyState < 2 || this.drawn === index) return;
+      const ranges = v.buffered;
+      const fps = (last + 1) / v.duration;
+      const wanted = (index + 0.1) / fps;
+      let edge = this.drawn;
+      for (let i = 0; i < ranges.length; i++) {
+        const start = ranges.start(i);
+        const end = ranges.end(i);
+        // Allow for byte-based time estimates and decoder lookahead.
+        const safe = end >= v.duration - 0.01 ? end : end - (this.portrait ? 0.55 : 0.85);
+        if (wanted >= start && wanted <= safe) return index;
+        if (start <= v.currentTime && v.currentTime <= end) {
+          if (wanted > safe) edge = Math.max(edge, Math.floor(safe * fps) - 1);
+          else if (wanted < start) edge = Math.min(edge, Math.ceil((start + 0.45) * fps));
+        }
+      }
+      return Math.max(0, Math.min(last, edge));
+    }
+
+    seek(index, time = performance.now()) {
+      const v = this.video;
+      if (this.running || v.seeking || v.readyState < 2) return;
+      if (time < this.gestureUntil) {
+        // If the user reverses before the download catches up, immediately
+        // scrub back through the frames that are already available.
+        if (index < this.previous && this.limited && this.drawn < this.previous) {
+          this.reverseScale ??= this.drawn / this.previous;
+        } else if (index > this.previous) {
+          this.reverseScale = undefined;
+        }
+        this.previous = index;
+        const ready = this.bufferedIndex(Math.round(index * (this.reverseScale ?? 1)));
+        this.limited = ready !== index;
+        if (this.limited) requestRender();
+        index = ready;
+      } else {
+        this.reverseScale = undefined;
+        // Ease the final correction if the destination is available now.
+        if (this.limited && playback === 'scrubbing' && index !== this.drawn &&
+            this.bufferedIndex(index) === index) {
+          const gap = index - this.drawn;
+          index = this.drawn + Math.sign(gap) * Math.ceil(Math.abs(gap) * 0.4);
+        } else {
+          this.limited = false;
+        }
+      }
+      if (index === this.drawn) return;
       this.target = index;
       v.currentTime = (index + 0.1) * v.duration / (last + 1);
     }
@@ -360,6 +406,7 @@
       takeOver();
       return;
     }
+    if (frames.video) frames.gestureUntil = performance.now() + 135;
     if (playback !== 'scrubbing') setPlayback('scrubbing');
     clearTimeout(startTimer);
     startTimer = setTimeout(() => {
