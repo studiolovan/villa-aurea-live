@@ -11,7 +11,7 @@
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const last = 299;
   const duration = 10400;
-  const resumeDelay = 700;
+  const resumeDelay = 150;
   // Begin the closing fade in the final third of a second of the pool shot.
   const closingFrame = 290;
   const clamp = n => Math.max(0, Math.min(n, 1));
@@ -154,6 +154,8 @@
       this.portrait = portrait.matches;
       this.drawn = -1;
       this.target = 0;
+      this.rateTime = 0;
+      this.lastGoal = 0;
       const file = this.portrait ? 'portrait' : 'landscape';
       const opening = window.villaOpening;
       window.villaOpening = null;
@@ -331,13 +333,84 @@
         const end = ranges.end(i);
         // Allow for byte-based time estimates and decoder lookahead.
         const safe = end >= v.duration - 0.01 ? end : end - (this.portrait ? 0.55 : 0.85);
-        if (wanted >= start && wanted <= safe) return index;
+        if (wanted >= start && (wanted <= safe ||
+            (wanted <= v.currentTime && v.currentTime <= end))) return index;
         if (start <= v.currentTime && v.currentTime <= end) {
           if (wanted > safe) edge = Math.max(edge, Math.floor(safe * fps) - 1);
           else if (wanted < start) edge = Math.min(edge, Math.ceil((start + 0.45) * fps));
         }
       }
       return Math.max(0, Math.min(last, edge));
+    }
+
+    // Run the decoder continuously through ordinary forward gestures. A wheel
+    // tick spans several frames, so distribute it over time instead of flushing
+    // the decoder for every intermediate position. The page stays native.
+    follow(position, time) {
+      const v = this.video;
+      if (v.seeking || v.readyState < 2) return;
+      const fps = (last + 1) / v.duration;
+      const clock = v.currentTime * fps;
+      const moving = time < this.gestureUntil;
+      if (this.running) this.drawn = Math.min(last, Math.floor(clock));
+      const goal = position * last;
+      const change = goal - this.lastGoal;
+      this.lastGoal = goal;
+      // A fling can outrun the download. If the user then scrolls back,
+      // rewind from the visible image instead of chasing the old destination.
+      if (moving && change < 0 && goal > clock) {
+        this.rewind = (this.rewind ?? this.drawn) + change * .25;
+      } else if (!moving || change > 0 || goal <= clock) {
+        this.rewind = null;
+      }
+      const cursor = Math.max(0, this.rewind ?? goal);
+      const index = Math.round(cursor);
+      const gap = Math.max(index + .2, cursor + .45) - clock;
+      if (!this.running && index === this.drawn) {
+        this.lastStep = null;
+        return;
+      }
+
+      if (!this.blocked && this.rewind == null && gap > .12 && index >= this.drawn &&
+          (gap < 14 || (moving && this.bufferedIndex(index) !== index))) {
+        const lead = this.buffer();
+        const available = lead >= v.duration - v.currentTime - .015;
+        const limit = available || lead >= 1.6 ? 3.75 : lead >= .75 ? 1.5 : .75;
+        // Filter wheel bursts over a few display refreshes. Avoid changing
+        // playbackRate on each pixel of a trackpad gesture.
+        const desired = Math.max(.5, Math.min(limit, gap * .4));
+        const elapsed = time - this.rateTime;
+        const mix = 1 - Math.exp(-Math.max(0, elapsed) / 48);
+        const rate = v.playbackRate + (desired - v.playbackRate) * mix;
+        const pace = Math.max(.5, Math.round(Math.min(rate, limit, gap) * 4) / 4);
+        if (!this.running || this.priming) {
+          this.running = true;
+          this.rateTime = time;
+          this.play(pace);
+        } else if (elapsed >= 24 && v.playbackRate !== pace) {
+          this.rateTime = time;
+          v.playbackRate = pace;
+        }
+        this.limited = false;
+        requestRender();
+        return;
+      }
+
+      if (this.running) this.pause();
+      // Backwards playback requires actual seeks. Let each one finish and
+      // coalesce any newer scroll events into the next destination.
+      const back = this.drawn - index;
+      if (moving && back > 0 && back < 18) {
+        // Space out small reverse steps even when a cached frame is ready
+        // immediately. Slow decoders take a larger step on the next turn.
+        const elapsed = this.lastStep == null ? 20 : time - this.lastStep;
+        if (elapsed < 18) return requestRender();
+        const step = 1 - Math.exp(-(elapsed > 100 ? 20 : elapsed) / 60);
+        this.lastStep = time;
+        this.seek(this.drawn - Math.max(1, Math.round(back * step)), time);
+      } else {
+        this.seek(index, time);
+      }
     }
 
     seek(index, time = performance.now()) {
@@ -366,6 +439,7 @@
 
     advance(position) {
       const v = this.video;
+      if (v.ended && Math.round(position * last) === last) return 1;
       if (this.priming) this.prime();
       if (v.seeking || v.readyState < 2 || this.priming) return position;
       if (!this.running) {
@@ -446,6 +520,9 @@
       if (progress === 1) setPlayback('manual');
       else if (frames?.running) frames.nextPicture();
       else requestRender();
+    } else if (playback === 'scrubbing' && frames?.video) {
+      progress = target;
+      frames.follow(target, time);
     } else {
       // Smooth coarse wheel ticks without delaying release at the sticky boundary.
       if (target === 0 || target === 1 || Math.abs(target - progress) < 0.00025) {
@@ -459,7 +536,9 @@
     }
 
     if (frames) {
-      frames.seek(Math.round(progress * last), time, Math.round(target * last));
+      if (playback !== 'scrubbing' || !frames.video) {
+        frames.seek(Math.round(progress * last), time, Math.round(target * last));
+      }
       if (!frames.video) frames.paint();
       if (frames.drawn >= 0) {
         lastDisplayed = frames.drawn;
@@ -473,7 +552,11 @@
     // Wait for both scroll easing and the full-resolution landing frame.
     // The next render starts with zero elapsed time at this exact position.
     if (playback === 'scrubbing' && !startTimer && !touching &&
-        progress === target && frames?.drawn === Math.round(target * last)) {
+        progress === target && !frames?.video?.seeking && frames?.drawn === Math.round(target * last)) {
+      if (frames.running) {
+        frames.video.playbackRate = 1;
+        frames.flow = {time: performance.now(), lead: frames.buffer()};
+      }
       setPlayback('playing');
     }
     const displayed = frames?.drawn >= 0 ? lastDisplayed : 0;
@@ -487,7 +570,7 @@
     clearTimeout(startTimer);
     startTimer = undefined;
     playback = mode;
-    if (mode !== 'playing') frames?.pause?.();
+    if (mode !== 'playing' && mode !== 'scrubbing') frames?.pause?.();
     previousTime = 0;
     requestRender();
   }
@@ -504,7 +587,15 @@
       return;
     }
     if (frames.video) frames.gestureUntil = performance.now() + 135;
-    if (playback !== 'scrubbing') setPlayback('scrubbing');
+    if (playback !== 'scrubbing') {
+      if (frames.video) {
+        frames.lastGoal = progress * last;
+        frames.lastStep = null;
+        frames.rateTime = performance.now() - 24;
+        frames.rewind = null;
+      }
+      setPlayback('scrubbing');
+    }
     clearTimeout(startTimer);
     startTimer = setTimeout(() => {
       startTimer = undefined;
