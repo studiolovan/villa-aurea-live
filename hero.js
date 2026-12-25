@@ -213,6 +213,7 @@
     start() {
       const v = this.video;
       const source = v.src;
+      this.flow = {time: performance.now(), end: v.currentTime};
       this.running = true;
       v.play().catch(error => {
         if (this !== frames || v.src !== source || !this.running || error.name === 'AbortError') return;
@@ -221,6 +222,41 @@
           setPlayback('manual');
         } else this.fallback();
       });
+    }
+
+    // Keep the native cadence while data arrives fast enough. If a slow link
+    // starts to run dry, ease the silent film down instead of repeatedly
+    // freezing. Scroll positions and the closing title use the media clock.
+    pace() {
+      const v = this.video;
+      const now = performance.now();
+      if (now - this.flow.time < 200) return;
+      const ranges = v.buffered;
+      const position = v.currentTime;
+      let end = position;
+      for (let i = 0; i < ranges.length; i++) {
+        if (ranges.start(i) <= position + .04 && ranges.end(i) > position) {
+          end = ranges.end(i);
+          break;
+        }
+      }
+      const previous = this.flow;
+      this.flow = {time: now, end};
+      const speed = v.playbackRate;
+      const ahead = end - position;
+      let desired = 1;
+      if (end < v.duration - .01 && ahead < 1.85) {
+        // Ignore connection setup time when the first picture arrived quickly.
+        if (position < .05 && now - previous.time < 500) return;
+        const incoming = 1000 * (end - previous.end) / (now - previous.time);
+        if (speed === 1 && (ahead > 1.25 || (ahead > .28 && incoming >= 1.05))) return;
+        desired = .5 + .5 * clamp((ahead - .5) / 1.35);
+      }
+      // Slow promptly when the buffer is short and return to normal gradually.
+      const drop = ahead < .5 ? .3 : .12;
+      const next = position < .05 && ahead < .5 ? desired :
+        Math.max(speed - drop, Math.min(speed + .06, desired));
+      if (Math.abs(next - speed) >= .025 || (next === 1 && speed < 1)) v.playbackRate = next;
     }
 
     // Wake the page for each new picture and sleep while the stream buffers.
@@ -292,6 +328,7 @@
         }
         this.start();
       }
+      if (!v.ended && !v.paused) this.pace();
       const fraction = v.ended ? 1 : v.currentTime / v.duration;
       this.drawn = Math.min(last, Math.floor(fraction * (last + 1)));
       return Math.max(position, fraction);
