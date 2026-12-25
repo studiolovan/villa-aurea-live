@@ -7,9 +7,11 @@
   <title>Villa Aurea · Private Mountain Residence</title>
   <meta name="description" content="Tour Villa Aurea, a stone and timber mountain residence with lake views, a glass-fronted living room and an infinity pool. Explore the gallery or request a private viewing.">
   <link rel="icon" type="image/svg+xml" href="monogram.svg">
-  <link rel="stylesheet" href="hero.css">
+  <link rel="preload" as="image" type="image/avif" href="portrait.avif" media="(max-aspect-ratio: 3/4)" fetchpriority="high">
+  <link rel="preload" as="image" type="image/avif" href="landscape.avif" media="(aspect-ratio > 3/4)" fetchpriority="high">
+  <link rel="stylesheet" href="hero.css?v=stream1">
   <link rel="stylesheet" href="estate.css">
-  <script src="hero.js" defer></script>
+  <script src="hero.js?v=stream1" defer></script>
   <script src="estate.js" defer></script>
 </head>
 <body>
@@ -42,7 +44,9 @@
     <section class="villa" id="tour" aria-labelledby="villa-title">
       <div class="villa__stage">
         <picture>
+          <source type="image/avif" media="(max-aspect-ratio: 3/4)" srcset="portrait.avif">
           <source media="(max-aspect-ratio: 3/4)" srcset="portrait-4k/001.webp">
+          <source type="image/avif" srcset="landscape.avif">
           <img class="villa__cover" src="frames-4k/001.webp" width="3840" height="2160" fetchpriority="high" alt="Stone villa framed by olive trees above a mountain lake.">
         </picture>
         <canvas class="villa__frames" width="3840" height="2160" aria-hidden="true" hidden></canvas>
@@ -57,20 +61,13 @@
             <span class="play-disc"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3 17 10 5 17Z" fill="currentColor"/></svg></span>
             <span class="tool-label">Play tour</span>
           </button>
-          <button type="button" class="villa__control play-action" aria-label="Pause tour" hidden>
-            <span class="play-disc"><svg viewBox="0 0 20 20" aria-hidden="true">
-              <path class="villa__pause-icon" d="M7 4v12m6-12v12" stroke-width="2.4"/>
-              <path class="villa__resume-icon" d="M5 3 17 10 5 17Z" fill="currentColor"/>
-            </svg></span>
-            <span class="tool-label" aria-hidden="true"></span>
-          </button>
           <a class="tour-center" href="#residence" aria-label="Skip to the residence">
             <span class="villa__hint" hidden>Scroll to explore</span>
             <span class="tour-place"></span>
             <svg aria-hidden="true" viewBox="0 0 20 28"><path d="M10 1v25m-7-7 7 7 7-7"/></svg>
           </a>
           <button class="gallery-shortcut" data-gallery="0" type="button">
-            <span>View gallery</span><span class="photo-stack"><img src="frames/086.webp" alt="" width="80" height="52"></span>
+            <span>View gallery</span><span class="photo-stack"><img src="gallery-thumb.webp" alt="" width="80" height="52" fetchpriority="low"></span>
           </button>
         </div>
         <div class="tour-progress" aria-hidden="true"></div>

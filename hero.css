@@ -52,6 +52,7 @@
 }
 
 .villa__frames,
+.villa__film,
 .villa__cover {
   position: absolute;
   inset: 0;
@@ -146,10 +147,6 @@
 }
 .play-disc svg { width: 18px; height:18px; }
 .play-disc path[fill] { stroke-width: 1; }
-.villa__control:not(.is-paused) .villa__resume-icon,
-.villa__control.is-paused .villa__pause-icon { display:none; }
-.villa__control .tool-label::after { content: "Pause tour"; }
-.villa__control.is-paused .tool-label::after { content: "Resume tour"; }
 .tour-center {
   grid-area: 1/2;
   pointer-events: auto;

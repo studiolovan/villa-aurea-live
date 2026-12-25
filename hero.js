@@ -6,9 +6,9 @@
   const intro = hero.querySelector('.villa__intro');
   const hint = hero.querySelector('.villa__hint');
   const play = hero.querySelector('.villa__play');
-  const control = hero.querySelector('.villa__control');
   const assets = new URL('.', document.currentScript.src);
   const localFile = location.protocol === 'file:';
+  const remote = !localFile && !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
   const portrait = matchMedia('(max-aspect-ratio: 3/4)');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const last = 299;
@@ -151,6 +151,95 @@
     }
   }
 
+  // On remote hosts use one indexed, hardware-decodable movie. The browser
+  // can read it progressively and seek to any 12-frame keyframe group.
+  class Film {
+    constructor() {
+      this.portrait = portrait.matches;
+      this.drawn = -1;
+      this.target = 0;
+      const video = this.video = document.createElement('video');
+      video.className = 'villa__film';
+      video.setAttribute('aria-hidden', 'true');
+      video.disablePictureInPicture = true;
+      video.muted = video.defaultMuted = video.playsInline = true;
+      video.preload = 'auto';
+      video.hidden = true;
+      canvas.after(video);
+      const file = this.portrait ? 'portrait' : 'landscape';
+      const hevc = video.canPlayType('video/mp4; codecs="hvc1.1.6.L153.B0"');
+      for (const codec of hevc ? ['hevc', 'avc'] : ['avc']) {
+        const source = document.createElement('source');
+        source.src = new URL('tour/' + file + '-' + codec + '.mp4', assets);
+        if (codec === 'avc') source.onerror = () => this.fallback();
+        video.append(source);
+      }
+      video.onerror = () => this.fallback();
+      video.onloadeddata = video.onseeked = () => {
+        if (this !== frames || video.seeking) return;
+        this.drawn = this.target;
+        video.hidden = false;
+        requestRender();
+      };
+      video.onended = video.oncanplay = requestRender;
+    }
+
+    dispose() {
+      this.pause();
+      this.video.remove();
+      this.video.replaceChildren();
+      this.video.load();
+    }
+
+    fallback() {
+      if (this !== frames) return;
+      this.dispose();
+      frames = new Frames();
+      requestRender();
+    }
+
+    pause() {
+      this.running = false;
+      this.video.pause();
+    }
+
+    // Coalesce scroll events. Asking the decoder for every intermediate
+    // position before the last seek completes can keep it from painting.
+    seek(index) {
+      const v = this.video;
+      if (this.running || v.seeking || v.readyState < 2 || this.drawn === index) return;
+      this.target = index;
+      v.currentTime = (index + 0.1) * v.duration / (last + 1);
+    }
+
+    advance(position) {
+      const v = this.video;
+      if (v.seeking || v.readyState < 2) return position;
+      if (!this.running) {
+        const index = Math.round(position * last);
+        if (index !== this.drawn) {
+          this.seek(index);
+          return position;
+        }
+        this.running = true;
+        v.play().catch(error => {
+          if (this !== frames || !this.running || error.name === 'AbortError') return;
+          if (error.name === 'NotAllowedError') setPlayback('manual');
+          else this.fallback();
+        });
+      }
+      const fraction = v.ended ? 1 : v.currentTime / v.duration;
+      this.drawn = Math.min(last, Math.floor(fraction * (last + 1)));
+      return Math.max(position, fraction);
+    }
+  }
+
+  function createFrames() {
+    // Leave direct file access and local previews on the original 4K WebPs.
+    return remote && document.createElement('video').canPlayType('video/mp4; codecs="avc1.640033"')
+      ? new Film() : new Frames();
+  }
+
   const footer = hero.querySelector('.tour-tools');
   const playLabel = play.querySelector('.tool-label');
   const status = hero.querySelector('.tour-place');
@@ -173,7 +262,7 @@
     hint.hidden = reduced.matches && playback === 'manual';
     distance = hero.offsetHeight - stage.offsetHeight;
     frames?.dispose();
-    frames = enabled ? new Frames() : null;
+    frames = enabled ? createFrames() : null;
     canvas.hidden = true;
     progress = distance ? clamp(-hero.getBoundingClientRect().top / distance) : 0;
     requestRender();
@@ -197,7 +286,8 @@
         Math.abs(top + progress * distance) > 1) scrub();
     if (playback === 'scrubbing' && target === 1) setPlayback('manual');
     if (playback === 'playing') {
-      progress = Math.min(1, progress + dt / duration);
+      // Follow the media clock so buffering never moves the page ahead.
+      progress = frames?.video ? frames.advance(progress) : Math.min(1, progress + dt / duration);
       window.scrollTo({ top: window.scrollY + top + progress * distance, behavior: 'instant' });
       if (progress === 1) setPlayback('manual');
       else requestRender();
@@ -213,15 +303,15 @@
 
     if (frames) {
       frames.seek(Math.round(progress * last), time, Math.round(target * last));
-      frames.paint();
+      if (!frames.video) frames.paint();
       if (frames.drawn >= 0) {
         lastDisplayed = frames.drawn;
-        canvas.hidden = false;
+        canvas.hidden = !!frames.video;
       }
     }
 
     // Start the title hold only when the first full-size frame is on screen.
-    if (playback === 'opening' && !canvas.hidden && !startTimer) {
+    if (playback === 'opening' && frames?.drawn >= 0 && !startTimer) {
       startTimer = setTimeout(() => setPlayback('playing'), titleHold);
     }
     // Wait for both scroll easing and the full-resolution landing frame.
@@ -230,7 +320,7 @@
         progress === target && frames?.drawn === Math.round(target * last)) {
       setPlayback('playing');
     }
-    const displayed = canvas.hidden ? 0 : lastDisplayed;
+    const displayed = frames?.drawn >= 0 ? lastDisplayed : 0;
     const touring = displayed > 1 || playback === 'playing';
     footer.classList.toggle('in-tour', touring);
     const chapter = chapters.findLastIndex(([start])=>start<=displayed+1);
@@ -252,11 +342,9 @@
     clearTimeout(startTimer);
     startTimer = undefined;
     playback = mode;
-    control.hidden = mode === 'manual';
-    play.hidden = !control.hidden;
+    if (mode !== 'playing') frames?.pause?.();
+    play.hidden = mode !== 'manual' && mode !== 'paused';
     if (reduced.matches && mode === 'manual') hint.hidden = true;
-    control.classList.toggle('is-paused', mode === 'paused');
-    control.setAttribute('aria-label', mode === 'paused' ? 'Resume tour' : 'Pause tour');
     previousTime = 0;
     requestRender();
   }
@@ -281,8 +369,7 @@
   }
 
   function pauseTour() {
-    // Closing a gallery or returning to this tab should allow the next
-    // scroll to resume the tour. Only the Pause button holds it indefinitely.
+    // Let the next scroll resume after a gallery visit or a tab switch.
     if (playback !== 'paused') setPlayback('manual');
   }
 
@@ -293,9 +380,7 @@
     }
     setPlayback('playing');
     if (!frames) setup();
-    control.focus({ preventScroll: true });
   });
-  control.addEventListener('click', () => setPlayback(playback === 'paused' ? 'playing' : 'paused'));
   document.addEventListener('villa:pause', pauseTour);
   document.addEventListener('villa:seek', event => {
     takeOver();
@@ -306,7 +391,7 @@
     progress = clamp((event.detail - 1) / last);
     window.scrollTo({top: window.scrollY + hero.getBoundingClientRect().top + progress * distance, behavior:'instant'});
     requestRender();
-    (control.hidden ? play : control).focus({preventScroll:true});
+    play.focus({preventScroll:true});
   });
   window.addEventListener('wheel', event => {
     if (event.deltaY && !event.ctrlKey) scrub();
@@ -324,7 +409,7 @@
     // A tap can stop touch inertia without generating another scroll event.
     if (event.pointerType === 'touch' && stage.contains(event.target) &&
         !event.target.closest('a, button')) return scrub();
-    if (playback !== 'paused' && !control.contains(event.target)) takeOver();
+    if (playback !== 'paused') takeOver();
   });
   window.addEventListener('keydown', event => {
     if (playback === 'paused') return;
@@ -344,7 +429,8 @@
     distance = hero.offsetHeight - stage.offsetHeight;
     if (frames && portrait.matches !== frames.portrait) {
       frames.dispose();
-      frames = new Frames();
+      frames = createFrames();
+      canvas.hidden = true;
     }
     // A rotation changes the length of the track. Preserve the current shot.
     if (distance !== oldDistance && progress > 0 && progress < 1) {
@@ -359,14 +445,14 @@
       pauseTour();
     }
     if (!document.hidden) {
-      frames?.fill();
+      frames?.fill?.();
       requestRender();
     }
   });
   reduced.addEventListener('change', () => { takeOver(); setup(); });
   window.addEventListener('online', () => {
-    frames?.failed.clear();
-    frames?.fill();
+    frames?.failed?.clear();
+    frames?.fill?.();
   });
   // Only a fresh arrival at the top starts the tour. Preserve deep links,
   // history navigation and the static cover for reduced motion.
