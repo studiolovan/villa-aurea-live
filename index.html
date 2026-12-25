@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f7f6f1">
+  <title>Villa Aurea · Private Mountain Residence</title>
+  <meta name="description" content="Tour Villa Aurea, a stone and timber mountain residence with lake views, a glass-fronted living room and an infinity pool. Explore the gallery or request a private viewing.">
+  <link rel="icon" type="image/svg+xml" href="monogram.svg">
+  <link rel="stylesheet" href="hero.css">
+  <link rel="stylesheet" href="estate.css">
+  <script src="hero.js" defer></script>
+  <script src="estate.js" defer></script>
+</head>
+<body>
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="logo" viewBox="0 0 72 48">
+      <path fill="currentColor" stroke="none" d="M0 3h19v1.3l-6 .9L28.7 39 42.4 5.5l-6.3-1.2V3h15v1.3l-5.5 1.2L27.1 46h-1.6L6.2 5.4 0 4.3Z M21 44l5.2-1.1L44.6 2H46l19.9 40.9L72 44v1H52v-1l6.6-1.3-15.3-33L29 42.7l6.4 1.3v1H21Z"/>
+      <path d="M35 30h20" stroke-width="1.8"/>
+    </symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></symbol>
+    <symbol id="out" viewBox="0 0 24 24"><path d="M5 19 19 5M5 5h14v14"/></symbol>
+    <symbol id="cross" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></symbol>
+    <symbol id="expand" viewBox="0 0 24 24"><path d="M4 10V4h6m4 0h6v6M4 14v6h6m4 0h6v-6"/></symbol>
+    <symbol id="grid" viewBox="0 0 24 24"><path d="M3 3h7v7H3zm11 0h7v7h-7zM3 14h7v7H3zm11 0h7v7h-7z"/></symbol>
+  </svg>
+  <a class="skip" href="#residence">Skip the walkthrough</a>
+  <header class="mast">
+    <a href="#tour" class="brand" aria-label="Villa Aurea home"><svg aria-hidden="true"><use href="#logo"/></svg></a>
+    <nav id="navigation" aria-label="Main">
+      <a href="#tour">Overview</a>
+      <a href="#residence">Residence</a>
+      <a href="#gallery">Gallery</a>
+      <a href="#features">Features</a>
+    </nav>
+    <div class="mast-actions">
+      <a class="pill" href="#enquire">Enquire <svg aria-hidden="true"><use href="#out"/></svg></a>
+      <button type="button" aria-controls="navigation" aria-label="Open menu" aria-expanded="false" class="menu"><span></span><span></span></button>
+    </div>
+  </header>
+  <main>
+    <section class="villa" id="tour" aria-labelledby="villa-title">
+      <div class="villa__stage">
+        <picture>
+          <source media="(max-aspect-ratio: 3/4)" srcset="portrait-4k/001.webp">
+          <img class="villa__cover" src="frames-4k/001.webp" width="3840" height="2160" fetchpriority="high" alt="Stone villa framed by olive trees above a mountain lake.">
+        </picture>
+        <canvas class="villa__frames" width="3840" height="2160" aria-hidden="true" hidden></canvas>
+        <div class="villa__sky">
+          <div class="villa__intro">
+            <h1 id="villa-title">Villa <em>Aurea</em></h1>
+            <p class="villa__subtitle">Private mountain residence</p>
+          </div>
+        </div>
+        <div class="tour-tools">
+          <button type="button" class="villa__play play-action" hidden>
+            <span class="play-disc"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3 17 10 5 17Z" fill="currentColor"/></svg></span>
+            <span class="tool-label">Play tour</span>
+          </button>
+          <button type="button" class="villa__control play-action" aria-label="Pause tour" hidden>
+            <span class="play-disc"><svg viewBox="0 0 20 20" aria-hidden="true">
+              <path class="villa__pause-icon" d="M7 4v12m6-12v12" stroke-width="2.4"/>
+              <path class="villa__resume-icon" d="M5 3 17 10 5 17Z" fill="currentColor"/>
+            </svg></span>
+            <span class="tool-label" aria-hidden="true"></span>
+          </button>
+          <a class="tour-center" href="#residence" aria-label="Skip to the residence">
+            <span class="villa__hint" hidden>Scroll to explore</span>
+            <span class="tour-place"></span>
+            <svg aria-hidden="true" viewBox="0 0 20 28"><path d="M10 1v25m-7-7 7 7 7-7"/></svg>
+          </a>
+          <button class="gallery-shortcut" data-gallery="0" type="button">
+            <span>View gallery</span><span class="photo-stack"><img src="frames/086.webp" alt="" width="80" height="52"></span>
+          </button>
+        </div>
+        <div class="tour-progress" aria-hidden="true"></div>
+      </div>
+    </section>
+    <section class="overview wrap" id="residence" aria-labelledby="residence-title">
+      <div class="overview-copy">
+        <p class="eyebrow">The residence</p>
+        <h2 id="residence-title">Above <em>the valley</em></h2>
+        <p class="copy">A stone path leads between olive trees to a sheltered timber entrance. Inside, a wall of glass opens the living space to the lake and the mountain ridges beyond.</p>
+        <p class="copy">The same stone runs from the façade to the hearth. Across the room, the kitchen island and dining table share one long view of the water.</p>
+        <a class="line-link" href="#enquire">Request a private viewing <svg aria-hidden="true"><use href="#out"/></svg></a>
+      </div>
+      <figure>
+        <button class="photograph" data-gallery="2" aria-label="Expand living room photograph">
+          <img class="cover" src="frames/086.webp" loading="lazy" srcset="frames/086.webp 1920w, frames-4k/086.webp 3840w" sizes="(max-width: 760px) 130vw, 100vw" alt="Daylight reaches the hearth, sofas and open kitchen through full-height windows." width="1920" height="1080">
+          <span class="round"><svg aria-hidden="true"><use href="#expand"/></svg></span>
+        </button>
+        <figcaption>Living room <span>Stone hearth &amp; lake views</span></figcaption>
+      </figure>
+    </section>
+
+    <section id="gallery" class="gallery wrap" aria-labelledby="gallery-title">
+      <div class="section-head">
+        <div><p class="eyebrow">Photography</p><h2 id="gallery-title">Villa <em>gallery</em></h2></div>
+        <button class="line-link" data-gallery="0"><svg aria-hidden="true"><use href="#grid"/></svg> All photographs <span class="photo-count"></span></button>
+      </div>
+      <div class="mosaic">
+        <button data-gallery="3" class="photograph"><img loading="lazy" class="cover" src="frames/124.webp" srcset="frames/124.webp 1920w, frames-4k/124.webp 3840w" sizes="(max-width: 760px) 130vw, 100vw" width="1920" height="1080" alt="Sunlit kitchen and dining room facing the mountains."><span>Kitchen &amp; dining <svg aria-hidden="true"><use href="#out"/></svg></span></button>
+        <button data-gallery="4" class="photograph"><img loading="lazy" class="cover" src="frames/169.webp" srcset="frames/169.webp 1920w, frames-4k/169.webp 3840w" sizes="(max-width: 760px) 130vw, 100vw" width="1920" height="1080" alt="Timber-panelled bedroom and a terrace above the lake."><span>Bedroom <svg aria-hidden="true"><use href="#out"/></svg></span></button>
+        <button data-gallery="5" class="photograph"><img loading="lazy" class="cover" src="frames/204.webp" srcset="frames/204.webp 1920w, frames-4k/204.webp 3840w" sizes="(max-width: 760px) 130vw, 100vw" width="1920" height="1080" alt="Freestanding bath, glass shower and long stone vanity."><span>Bathroom <svg aria-hidden="true"><use href="#out"/></svg></span></button>
+        <button data-gallery="7" class="photograph"><img loading="lazy" class="cover" src="frames/300.webp" srcset="frames/300.webp 1920w, frames-4k/300.webp 3840w" sizes="(max-width: 760px) 130vw, 100vw" width="1920" height="1080" alt="Infinity pool in front of the villa overlooking the lake."><span>Pool terrace <svg aria-hidden="true"><use href="#out"/></svg></span></button>
+      </div>
+    </section>
+
+    <section id="features" aria-labelledby="features-title">
+      <div class="wrap spaces">
+        <div class="space-photo">
+          <button class="photograph" data-gallery="1" aria-label="Expand selected photograph">
+            <img loading="lazy" class="cover" width="1920" height="1080" src="frames/050.webp" srcset="frames/050.webp 1920w, frames-4k/050.webp 3840w" sizes="(max-width: 760px) 130vw, 100vw" alt="Stone entryway and open timber door.">
+            <span class="round"><svg aria-hidden="true"><use href="#expand"/></svg></span>
+          </button>
+        </div>
+        <div class="space-info">
+          <p class="eyebrow">Property features</p>
+          <h2 id="features-title">In <em>detail</em></h2>
+          <div class="space-list">
+            <details name="spaces" open data-photo="1">
+              <summary>Stone &amp; timber</summary>
+              <p>Deep stone piers frame the front door. A recessed canopy shelters the threshold, with low lighting set into the approach.</p>
+              <button class="line-link" data-seek="50">Tour the entrance <svg aria-hidden="true"><use href="#arrow"/></svg></button>
+            </details>
+            <details name="spaces" data-photo="2">
+              <summary>Open living space</summary>
+              <p>A double-sided corner fireplace divides the entrance from the lounge. Low seating keeps the lake in sight from the kitchen.</p>
+              <button class="line-link" data-seek="86">Tour the living room <svg aria-hidden="true"><use href="#arrow"/></svg></button>
+            </details>
+            <details name="spaces" data-photo="4">
+              <summary>Bedroom &amp; bath</summary>
+              <p>Warm timber wraps the bedroom wall. In the bathroom, a freestanding tub sits beside glass doors to the terrace.</p>
+              <button class="line-link" data-seek="169">Tour the bedroom <svg aria-hidden="true"><use href="#arrow"/></svg></button>
+            </details>
+            <details name="spaces" data-photo="6">
+              <summary>Infinity pool</summary>
+              <p>Shallow steps lead into the pool beside a paved sun deck. From the water, the edge of the terrace meets the far hills.</p>
+              <button class="line-link" data-seek="252">Tour the terrace <svg aria-hidden="true"><use href="#arrow"/></svg></button>
+            </details>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="contact" id="enquire" aria-labelledby="contact-title">
+      <div class="wrap contact-inner">
+        <div>
+          <p class="eyebrow">Enquiries</p>
+          <h2 id="contact-title">A private <em>viewing</em></h2>
+          <p class="copy">Request a visit to Villa Aurea or ask for the price, floor plans and property particulars.</p>
+          <a class="line-link" id="agent-email" href="mailto:studiolovan@outlook.com">studiolovan@outlook.com <svg aria-hidden="true"><use href="#out"/></svg></a>
+        </div>
+        <form id="request" method="post">
+          <label>Full name<input name="name" type="text" autocomplete="name" maxlength="100" required pattern=".*\S.*"></label>
+          <label>Email address<input name="email" type="email" autocomplete="email" maxlength="240" required></label>
+          <label class="full">I'm interested in<select name="interest"><option>A private viewing</option><option>Price and property details</option><option>Floor plans</option></select></label>
+          <label class="full">Message <span>(optional)</span><textarea rows="2" name="message" maxlength="2000" placeholder="Preferred dates or questions"></textarea></label>
+          <button class="pill" type="submit">Open email draft <svg aria-hidden="true"><use href="#out"/></svg></button>
+          <p role="status" aria-live="polite" class="full"></p>
+        </form>
+      </div>
+    </section>
+  </main>
+  <footer class="base">
+    <div class="wrap">
+      <a class="brand" href="#tour" aria-label="Villa Aurea home"><svg aria-hidden="true"><use href="#logo"/></svg></a>
+      <span>Villa Aurea</span>
+      <button class="back" data-seek="1">Back to top <svg aria-hidden="true"><use href="#arrow"/></svg></button>
+    </div>
+  </footer>
+
+  <dialog id="lightbox" aria-label="Villa photographs">
+    <div class="lightbox-head">
+      <span>Villa <em>Aurea</em></span>
+      <div class="arrows">
+        <button type="button" class="round zoom" aria-label="Zoom in" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M7 10h6"/><path class="plus" d="M10 7v6"/></svg></button>
+        <button type="button" class="round close-lightbox" aria-label="Close gallery" autofocus><svg aria-hidden="true"><use href="#cross"/></svg></button>
+      </div>
+    </div>
+    <div class="viewer"><img alt="" class="view-image" draggable="false"></div>
+    <div class="photo-strip" role="group" aria-label="Choose a photograph"></div>
+    <div class="view-tools">
+      <div class="caption" aria-live="polite"><span></span><strong></strong></div>
+      <button class="line-link enter-scene">View in tour <svg aria-hidden="true"><use href="#out"/></svg></button>
+      <div class="arrows">
+        <button class="round previous" aria-label="Previous photograph"><svg aria-hidden="true"><use href="#arrow"/></svg></button>
+        <button class="round next" aria-label="Next photograph"><svg aria-hidden="true"><use href="#arrow"/></svg></button>
+      </div>
+    </div>
+  </dialog>
+</body>
+</html>

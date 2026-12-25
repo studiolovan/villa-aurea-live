@@ -1,0 +1,376 @@
+(() => {
+  const hero = document.querySelector('.villa');
+  const stage = hero.querySelector('.villa__stage');
+  const canvas = hero.querySelector('canvas');
+  const context = canvas.getContext('2d', { alpha: false });
+  const intro = hero.querySelector('.villa__intro');
+  const hint = hero.querySelector('.villa__hint');
+  const play = hero.querySelector('.villa__play');
+  const control = hero.querySelector('.villa__control');
+  const assets = new URL('.', document.currentScript.src);
+  const localFile = location.protocol === 'file:';
+  const portrait = matchMedia('(max-aspect-ratio: 3/4)');
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const last = 299;
+  const duration = 10400;
+  const titleHold = 1500;
+  const resumeDelay = 700;
+  // Finish the exit before the approaching roof reaches the sky area.
+  const fadeFrame = 12;
+  const clamp = n => Math.max(0, Math.min(n, 1));
+  const smooth = n => n * n * (3 - 2 * n);
+
+  // Scroll speed changes scheduling, never the image size. Both the canvas
+  // and its cover use the restored sequence, including when opened from disk.
+  class Frames {
+    constructor() {
+      this.portrait = portrait.matches;
+      this.width = this.portrait ? 1620 : 3840;
+      this.height = 2160;
+      this.folder = this.portrait ? 'portrait-4k/' : 'frames-4k/';
+      // Keep fewer decodes queued when using the browser's local file loader.
+      this.parallel = localFile || (navigator.deviceMemory || 8) < 6 ? 2 : 4;
+      this.cancel = new AbortController();
+      this.cache = new Map();
+      this.loading = new Set();
+      this.failed = new Set();
+      this.wanted = [];
+      this.index = -1;
+      this.drawn = -1;
+      this.origin = canvas.hidden ? 0 : lastDisplayed;
+      this.lastChange = -Infinity;
+      this.fastUntil = 0;
+    }
+
+    dispose() {
+      this.cancel.abort();
+      for (const image of this.cache.values()) image.close?.();
+      this.cache.clear();
+    }
+
+    async load(key) {
+      const url = new URL(this.folder + String(key + 1).padStart(3, '0') + '.webp', assets);
+      if (!localFile && typeof createImageBitmap === 'function') {
+        try {
+          const response = await fetch(url, { signal: this.cancel.signal });
+          if (!response.ok) throw Error('Frame unavailable');
+          return await createImageBitmap(await response.blob());
+        } catch (error) {
+          if (this.cancel.signal.aborted) throw error;
+          // Retry the same full-size file through the native image decoder.
+        }
+      }
+      const image = new Image();
+      image.decoding = 'async';
+      image.fetchPriority = key === this.index ? 'high' : 'low';
+      image.src = url;
+      await image.decode();
+      return image;
+    }
+
+    seek(index, time, destination) {
+      if (index === this.index) return;
+      const stride = this.index < 0 ? 1 : index - this.index;
+      // Prepare forward playback as soon as we land, even after scrolling up.
+      const landed = playback === 'scrubbing' && index === destination;
+      const step = landed ? 1 : Math.sign(stride);
+      if (Math.abs(stride) > 1 || time - this.lastChange < 22) this.fastUntil = time + 140;
+      this.lastChange = time;
+      this.index = index;
+
+      // Local file decoding can lag behind a large jump. Queue the landing
+      // frame early there. Over HTTP, keep a single endpoint cached during
+      // a fling so changing scroll predictions don't crowd out visible frames.
+      const order = [index];
+      if (!landed && playback !== 'playing' && time < this.fastUntil) {
+        if (localFile) order.push(destination);
+        else order.push(step > 0 ? last : 0);
+      } else {
+        order.push(index + step, index - step);
+        for (let i = 2; i <= this.parallel + 1; i++) order.push(index + i * step);
+      }
+      this.wanted = order.filter(i => i >= 0 && i <= last);
+      this.trim();
+      this.fill();
+    }
+
+    canAdvance(key) {
+      const current = this.drawn < 0 ? this.origin : this.drawn;
+      return key === this.index || (current < key && key < this.index) ||
+        (current > key && key > this.index);
+    }
+
+    trim() {
+      for (const [key,image] of this.cache) {
+        if (!this.wanted.includes(key) && !this.canAdvance(key)) {
+          image.close?.();
+          this.cache.delete(key);
+        }
+      }
+    }
+
+    fill() {
+      if (this !== frames || document.hidden) return;
+      for (const key of this.wanted) {
+        if (this.loading.size >= this.parallel) break;
+        if (this.loading.has(key) || this.cache.has(key) || this.failed.has(key)) continue;
+        this.loading.add(key);
+        this.load(key).then(image => {
+          if (this !== frames || (!this.wanted.includes(key) && !this.canAdvance(key))) {
+            image.close?.();
+            return;
+          }
+          this.cache.set(key, image);
+          if (this.drawn !== this.index && this.canAdvance(key)) requestRender();
+        }).catch(() => {
+          this.failed.add(key);
+        }).finally(() => {
+          this.loading.delete(key);
+          this.fill();
+        });
+      }
+    }
+
+    paint() {
+      if (this.drawn === this.index) return;
+      // Completions can arrive out of order. Present the closest ready frame
+      // toward the target, never a thumbnail or a jump in the wrong direction.
+      let next = -1;
+      for (const key of this.cache.keys()) {
+        if (this.canAdvance(key) &&
+            (next < 0 || Math.abs(this.index - key) < Math.abs(this.index - next))) next = key;
+      }
+      if (next < 0) return;
+      if (canvas.width !== this.width || canvas.height !== this.height) {
+        canvas.width = this.width;
+        canvas.height = this.height;
+      }
+      context.drawImage(this.cache.get(next), 0, 0);
+      this.drawn = next;
+      this.trim();
+    }
+  }
+
+  const footer = hero.querySelector('.tour-tools');
+  const playLabel = play.querySelector('.tool-label');
+  const status = hero.querySelector('.tour-place');
+  const chapters = [[1,'Arrival'],[48,'Entrance'],[72,'Living room'],[110,'Kitchen & dining'],
+    [153,'Bedroom'],[186,'Bathroom'],[238,'Pool terrace']];
+  let activeChapter;
+  let frames;
+  let distance;
+  let progress = 0;
+  let playback = 'manual';
+  let startTimer;
+  let touching = false;
+  let pending = false;
+  let previousTime = 0;
+  let lastDisplayed = 0;
+
+  function setup() {
+    const enabled = !reduced.matches || playback !== 'manual';
+    hero.classList.toggle('is-scrubbable', enabled);
+    hint.hidden = reduced.matches && playback === 'manual';
+    distance = hero.offsetHeight - stage.offsetHeight;
+    frames?.dispose();
+    frames = enabled ? new Frames() : null;
+    canvas.hidden = true;
+    progress = distance ? clamp(-hero.getBoundingClientRect().top / distance) : 0;
+    requestRender();
+  }
+
+  function requestRender() {
+    if (pending || document.hidden) return;
+    pending = true;
+    requestAnimationFrame(render);
+  }
+
+  function render(time) {
+    pending = false;
+    const dt = previousTime ? Math.min(time - previousTime, 80) : 0;
+    previousTime = time;
+    const top = hero.getBoundingClientRect().top;
+    const target = distance ? clamp(-top / distance) : 0;
+    // A scrollbar drag or restored position can move the page without a wheel
+    // or touch event. Ignore subpixel rounding from our own scrollTo calls.
+    if ((playback === 'playing' || playback === 'opening') &&
+        Math.abs(top + progress * distance) > 1) scrub();
+    if (playback === 'scrubbing' && target === 1) setPlayback('manual');
+    if (playback === 'playing') {
+      progress = Math.min(1, progress + dt / duration);
+      window.scrollTo({ top: window.scrollY + top + progress * distance, behavior: 'instant' });
+      if (progress === 1) setPlayback('manual');
+      else requestRender();
+    } else {
+      // Smooth coarse wheel ticks without delaying release at the sticky boundary.
+      if (target === 0 || target === 1 || Math.abs(target - progress) < 0.00025) {
+        progress = target;
+      } else {
+        progress += (target - progress) * (1 - Math.exp(-dt / 42));
+        requestRender();
+      }
+    }
+
+    if (frames) {
+      frames.seek(Math.round(progress * last), time, Math.round(target * last));
+      frames.paint();
+      if (frames.drawn >= 0) {
+        lastDisplayed = frames.drawn;
+        canvas.hidden = false;
+      }
+    }
+
+    // Start the title hold only when the first full-size frame is on screen.
+    if (playback === 'opening' && !canvas.hidden && !startTimer) {
+      startTimer = setTimeout(() => setPlayback('playing'), titleHold);
+    }
+    // Wait for both scroll easing and the full-resolution landing frame.
+    // The next render starts with zero elapsed time at this exact position.
+    if (playback === 'scrubbing' && !startTimer && !touching &&
+        progress === target && frames?.drawn === Math.round(target * last)) {
+      setPlayback('playing');
+    }
+    const displayed = canvas.hidden ? 0 : lastDisplayed;
+    const touring = displayed > 1 || playback === 'playing';
+    footer.classList.toggle('in-tour', touring);
+    const chapter = chapters.findLastIndex(([start])=>start<=displayed+1);
+    if (chapter !== activeChapter) {
+      activeChapter = chapter;
+      status.textContent = String(chapter+1).padStart(2,'0')+'  /  '+chapters[chapter][1];
+    }
+    const mode = displayed >= last ? 'Replay tour' : displayed > 1 ? 'Continue tour' : 'Play tour';
+    if (playLabel.textContent !== mode) playLabel.textContent = mode;
+    hero.style.setProperty('--progress', displayed / last);
+    const exit = reduced.matches ? Number(progress > 0)
+      : displayed > fadeFrame ? 1 : clamp(progress * last / fadeFrame);
+    intro.style.opacity = 1 - smooth(exit);
+    intro.style.setProperty('--depth', -270 * exit + 'px');
+    intro.inert = exit > 0.5;
+  }
+
+  function setPlayback(mode) {
+    clearTimeout(startTimer);
+    startTimer = undefined;
+    playback = mode;
+    control.hidden = mode === 'manual';
+    play.hidden = !control.hidden;
+    if (reduced.matches && mode === 'manual') hint.hidden = true;
+    control.classList.toggle('is-paused', mode === 'paused');
+    control.setAttribute('aria-label', mode === 'paused' ? 'Resume tour' : 'Pause tour');
+    previousTime = 0;
+    requestRender();
+  }
+
+  function takeOver() {
+    if (document.querySelector('dialog[open]')) return;
+    if (playback !== 'manual') setPlayback('manual');
+  }
+
+  function scrub() {
+    if (playback === 'paused' || document.hidden || document.querySelector('dialog[open]')) return;
+    if (reduced.matches || !frames || -hero.getBoundingClientRect().top >= distance) {
+      takeOver();
+      return;
+    }
+    if (playback !== 'scrubbing') setPlayback('scrubbing');
+    clearTimeout(startTimer);
+    startTimer = setTimeout(() => {
+      startTimer = undefined;
+      requestRender();
+    }, resumeDelay);
+  }
+
+  function pauseTour() {
+    // Closing a gallery or returning to this tab should allow the next
+    // scroll to resume the tour. Only the Pause button holds it indefinitely.
+    if (playback !== 'paused') setPlayback('manual');
+  }
+
+  play.addEventListener('click', () => {
+    if (progress > 0.998 || hero.getBoundingClientRect().top < -distance) {
+      progress = 0;
+      window.scrollTo({ top: window.scrollY + hero.getBoundingClientRect().top, behavior: 'instant' });
+    }
+    setPlayback('playing');
+    if (!frames) setup();
+    control.focus({ preventScroll: true });
+  });
+  control.addEventListener('click', () => setPlayback(playback === 'paused' ? 'playing' : 'paused'));
+  document.addEventListener('villa:pause', pauseTour);
+  document.addEventListener('villa:seek', event => {
+    takeOver();
+    if (!frames) {
+      setPlayback('paused');
+      setup();
+    }
+    progress = clamp((event.detail - 1) / last);
+    window.scrollTo({top: window.scrollY + hero.getBoundingClientRect().top + progress * distance, behavior:'instant'});
+    requestRender();
+    (control.hidden ? play : control).focus({preventScroll:true});
+  });
+  window.addEventListener('wheel', event => {
+    if (event.deltaY && !event.ctrlKey) scrub();
+  }, { passive: true });
+  window.addEventListener('touchstart', () => { touching = true; }, { passive: true });
+  window.addEventListener('touchmove', scrub, { passive: true });
+  function releaseTouch(event) {
+    touching = event.touches.length > 0;
+    if (!touching && playback === 'scrubbing') scrub();
+  }
+  window.addEventListener('touchend', releaseTouch, { passive: true });
+  window.addEventListener('touchcancel', releaseTouch, { passive: true });
+  window.addEventListener('pointerdown', event => {
+    if (event.target.closest('[data-gallery], [data-enquire]')) return pauseTour();
+    // A tap can stop touch inertia without generating another scroll event.
+    if (event.pointerType === 'touch' && stage.contains(event.target) &&
+        !event.target.closest('a, button')) return scrub();
+    if (playback !== 'paused' && !control.contains(event.target)) takeOver();
+  });
+  window.addEventListener('keydown', event => {
+    if (playback === 'paused') return;
+    if (event.key === 'Escape' || event.key === 'Tab') return takeOver();
+    if (event.key === ' ' && !event.target.closest('button, input, textarea, select')) scrub();
+    if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End'].includes(event.key)) scrub();
+  });
+  window.addEventListener('scroll', () => {
+    // Include inertial scrolling and scrollbar drags, but never re-arm
+    // the timer for the player's own scrollTo calls or a gallery jump.
+    if (playback === 'scrubbing' || (playback === 'manual' &&
+        Math.abs(hero.getBoundingClientRect().top + progress * distance) > 1)) scrub();
+    requestRender();
+  }, { passive: true });
+  window.addEventListener('resize', () => {
+    const oldDistance = distance;
+    distance = hero.offsetHeight - stage.offsetHeight;
+    if (frames && portrait.matches !== frames.portrait) {
+      frames.dispose();
+      frames = new Frames();
+    }
+    // A rotation changes the length of the track. Preserve the current shot.
+    if (distance !== oldDistance && progress > 0 && progress < 1) {
+      const start = window.scrollY + hero.getBoundingClientRect().top;
+      window.scrollTo({ top: start + progress * distance, behavior: 'instant' });
+    }
+    requestRender();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      touching = false;
+      pauseTour();
+    }
+    if (!document.hidden) {
+      frames?.fill();
+      requestRender();
+    }
+  });
+  reduced.addEventListener('change', () => { takeOver(); setup(); });
+  window.addEventListener('online', () => {
+    frames?.failed.clear();
+    frames?.fill();
+  });
+  // Only a fresh arrival at the top starts the tour. Preserve deep links,
+  // history navigation and the static cover for reduced motion.
+  const atEntry = (!location.hash || location.hash === '#tour') && window.scrollY === 0;
+  setPlayback(atEntry && !reduced.matches ? 'opening' : 'manual');
+  setup();
+})();
