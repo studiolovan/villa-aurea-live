@@ -171,6 +171,22 @@
       if (video.readyState >= 2) this.drawn = 0;
       video.style.opacity = this.drawn === 0 ? '1' : '0';
       video.onerror = () => this.fallback();
+      const measure = () => {
+        this.firstBytes = {time: performance.now(), end: this.buffer() + video.currentTime};
+      };
+      video.onloadedmetadata = measure;
+      if (video.readyState >= 1) measure();
+      video.onwaiting = () => {
+        if (this !== frames || !this.running || this.priming || video.seeking ||
+            video.paused || video.currentTime < .04 || video.ended || this.buffer() > .4) return;
+        // One refill after an interruption avoids playing just a few frames
+        // each time a packet arrives. Scroll input still takes over instantly.
+        this.since = performance.now();
+        measure();
+        this.priming = this.recovering = true;
+        video.pause();
+        requestRender();
+      };
       video.onloadeddata = video.onseeked = () => {
         if (this !== frames || video.seeking) return;
         this.drawn = this.target;
@@ -203,6 +219,8 @@
     }
 
     pause() {
+      this.priming = false;
+      this.firstBytes = null;
       this.running = false;
       this.video.autoplay = false;
       if (this.frameCallback != null) this.video.cancelVideoFrameCallback(this.frameCallback);
@@ -210,11 +228,58 @@
       this.video.pause();
     }
 
-    start() {
+    // Measure delivery from the first bytes, excluding connection setup.
+    // At 1x the browser needs one second of buffered film per wall second.
+    buffer() {
+      const v = this.video;
+      const ranges = v.buffered;
+      for (let i = 0; i < ranges.length; i++) {
+        if (ranges.start(i) <= v.currentTime + .04 && ranges.end(i) > v.currentTime) {
+          return ranges.end(i) - v.currentTime;
+        }
+      }
+      return 0;
+    }
+
+    start(gesture = false) {
+      this.running = true;
+      this.recovering = false;
+      this.since = performance.now();
+      this.flow = null;
+      this.priming = !gesture;
+      if (gesture) this.play(1);
+      else this.prime();
+    }
+
+    prime() {
+      const v = this.video;
+      const now = performance.now();
+      const lead = this.buffer();
+      const remaining = v.duration - v.currentTime;
+      const complete = lead >= remaining - .015;
+      const elapsed = (now - this.since) / 1000;
+      // Show the very first frame as soon as it decodes. Build a short
+      // reserve only on cold starts, never on an already buffered seek.
+      const fast = lead >= .52 && elapsed < .38;
+      const goal = this.recovering ? 1.0 : fast ? .52 : .76;
+      const suspended = v.networkState === v.NETWORK_IDLE || v.networkState === v.NETWORK_NO_SOURCE;
+      if (!complete && lead < goal && !suspended && elapsed < (this.recovering ? 5 : 1.05)) return;
+      const measured = this.firstBytes && (now - this.firstBytes.time) / 1000;
+      const delivery = measured > .16 ? (lead + v.currentTime - this.firstBytes.end) / measured : 1;
+      // Prefer a steady cadence. Only slow down when this transfer cannot
+      // sustain the rest of the film at normal speed.
+      const normal = complete || fast || lead >= 2 || !lead || !measured ||
+        delivery >= .92 || (lead >= .76 && elapsed < .8);
+      this.play(normal ? 1 : delivery >= .79 ? .83 : delivery >= .66 ? .69 : .55);
+    }
+
+    play(rate) {
       const v = this.video;
       const source = v.src;
-      this.flow = {time: performance.now(), end: v.currentTime};
-      this.running = true;
+      this.priming = false;
+      this.firstBytes = null;
+      this.flow = {time: performance.now(), lead: this.buffer()};
+      if (v.playbackRate !== rate) v.playbackRate = rate;
       v.play().catch(error => {
         if (this !== frames || v.src !== source || !this.running || error.name === 'AbortError') return;
         if (error.name === 'NotAllowedError') {
@@ -224,45 +289,27 @@
       });
     }
 
-    // Keep the native cadence while data arrives fast enough. If a slow link
-    // starts to run dry, ease the silent film down instead of repeatedly
-    // freezing. Scroll positions and the closing title use the media clock.
     pace() {
       const v = this.video;
       const now = performance.now();
-      if (now - this.flow.time < 200) return;
-      const ranges = v.buffered;
-      const position = v.currentTime;
-      let end = position;
-      for (let i = 0; i < ranges.length; i++) {
-        if (ranges.start(i) <= position + .04 && ranges.end(i) > position) {
-          end = ranges.end(i);
-          break;
-        }
-      }
+      const lead = this.buffer();
       const previous = this.flow;
-      this.flow = {time: now, end};
-      const speed = v.playbackRate;
-      const ahead = end - position;
-      let desired = 1;
-      if (end < v.duration - .01 && ahead < 1.85) {
-        // Ignore connection setup time when the first picture arrived quickly.
-        if (position < .05 && now - previous.time < 500) return;
-        const incoming = 1000 * (end - previous.end) / (now - previous.time);
-        if (speed === 1 && (ahead > 1.25 || (ahead > .28 && incoming >= 1.05))) return;
-        desired = .5 + .5 * clamp((ahead - .5) / 1.35);
+      if (!previous || now - previous.time < (lead < .4 ? 230 : 600)) return;
+      this.flow = {time: now, lead};
+      const full = lead >= v.duration - v.currentTime - .015;
+      // A shallow but growing buffer is healthy. Leave the decoder alone
+      // unless data is actually running out or the connection has recovered.
+      if (!full && lead < .85 && previous.lead - lead > .09 && v.playbackRate > .55) {
+        v.playbackRate = Math.min(v.playbackRate, lead < .59 ? .55 : .69);
+      } else if (v.playbackRate < 1 && (full || lead > 2.25) && v.duration - v.currentTime > 1) {
+        v.playbackRate = v.playbackRate < .69 ? .69 : v.playbackRate < .83 ? .83 : 1;
       }
-      // Slow promptly when the buffer is short and return to normal gradually.
-      const drop = ahead < .5 ? .3 : .12;
-      const next = position < .05 && ahead < .5 ? desired :
-        Math.max(speed - drop, Math.min(speed + .06, desired));
-      if (Math.abs(next - speed) >= .025 || (next === 1 && speed < 1)) v.playbackRate = next;
     }
 
     // Wake the page for each new picture and sleep while the stream buffers.
     nextPicture() {
       const v = this.video;
-      if (!v.requestVideoFrameCallback) return requestRender();
+      if (this.priming || !v.requestVideoFrameCallback) return requestRender();
       if (this.frameCallback != null) return;
       this.frameCallback = v.requestVideoFrameCallback(() => {
         this.frameCallback = null;
@@ -319,7 +366,8 @@
 
     advance(position) {
       const v = this.video;
-      if (v.seeking || v.readyState < 2) return position;
+      if (this.priming) this.prime();
+      if (v.seeking || v.readyState < 2 || this.priming) return position;
       if (!this.running) {
         const index = Math.round(position * last);
         if (index !== this.drawn) {
@@ -365,7 +413,7 @@
     canvas.hidden = true;
     progress = distance ? clamp(-hero.getBoundingClientRect().top / distance) : 0;
     if (playback === 'opening' && frames?.video && !document.hidden) {
-      // Ask for playback immediately. The decoder starts on its first playable data.
+      // Start on arrival without requiring a scroll or a tap.
       setPlayback('playing');
       frames.start();
     }
@@ -499,7 +547,7 @@
       if (frames?.blocked && progress < 1 && !reduced.matches) {
         frames.blocked = false;
         setPlayback('playing');
-        frames.start();
+        frames.start(true);
       }
       return;
     }
