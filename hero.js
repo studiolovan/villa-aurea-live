@@ -12,7 +12,6 @@
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const last = 299;
   const duration = 10400;
-  const titleHold = 1500;
   const resumeDelay = 700;
   // Finish the exit before the approaching roof reaches the sky area.
   const fadeFrame = 12;
@@ -163,7 +162,8 @@
       video.disablePictureInPicture = true;
       video.muted = video.defaultMuted = video.playsInline = true;
       video.preload = 'auto';
-      video.hidden = true;
+      // Keep the video in layout for inline playback while the cover is visible.
+      video.style.opacity = '0';
       canvas.after(video);
       const file = this.portrait ? 'portrait' : 'landscape';
       const hevc = video.canPlayType('video/mp4; codecs="hvc1.1.6.L153.B0"');
@@ -177,10 +177,27 @@
       video.onloadeddata = video.onseeked = () => {
         if (this !== frames || video.seeking) return;
         this.drawn = this.target;
-        video.hidden = false;
+        video.style.opacity = '1';
         requestRender();
       };
-      video.onended = video.oncanplay = requestRender;
+      video.onended = video.oncanplay = video.onplaying = requestRender;
+      video.onprogress = video.oncanplaythrough = () => {
+        if (this === frames && playback === 'opening') requestRender();
+      };
+      video.onsuspend = video.onstalled = () => {
+        // Some mobile browsers only read the metadata until play() is requested.
+        this.preloadStopped = true;
+        requestRender();
+      };
+    }
+
+    readyToStart() {
+      const v = this.video;
+      if (this.preloadStopped) return true;
+      const buffered = v.buffered.length ? v.buffered.end(0) : 0;
+      // The detailed exterior uses more bytes per second than the rooms.
+      // Start immediately on a cache hit. On a cold load keep a short lead.
+      return buffered >= (this.portrait ? 0.85 : 1.35);
     }
 
     dispose() {
@@ -199,7 +216,33 @@
 
     pause() {
       this.running = false;
+      this.video.autoplay = false;
+      if (this.frameCallback != null) this.video.cancelVideoFrameCallback(this.frameCallback);
+      this.frameCallback = null;
       this.video.pause();
+    }
+
+    start() {
+      const v = this.video;
+      this.running = true;
+      v.play().catch(error => {
+        if (this !== frames || !this.running || error.name === 'AbortError') return;
+        if (error.name === 'NotAllowedError') {
+          this.blocked = true;
+          setPlayback('manual');
+        } else this.fallback();
+      });
+    }
+
+    // Wake the page for each new picture and sleep while the stream buffers.
+    nextPicture() {
+      const v = this.video;
+      if (!v.requestVideoFrameCallback) return requestRender();
+      if (this.frameCallback != null) return;
+      this.frameCallback = v.requestVideoFrameCallback(() => {
+        this.frameCallback = null;
+        if (this.running && this === frames) requestRender();
+      });
     }
 
     // Keep a fast drag from aborting an in-flight download on every tick.
@@ -229,20 +272,12 @@
       const v = this.video;
       if (this.running || v.seeking || v.readyState < 2) return;
       if (time < this.gestureUntil) {
-        // If the user reverses before the download catches up, immediately
-        // scrub back through the frames that are already available.
-        if (index < this.previous && this.limited && this.drawn < this.previous) {
-          this.reverseScale ??= this.drawn / this.previous;
-        } else if (index > this.previous) {
-          this.reverseScale = undefined;
-        }
-        this.previous = index;
-        const ready = this.bufferedIndex(Math.round(index * (this.reverseScale ?? 1)));
+        // Always map a scroll position to the same frame in both directions.
+        const ready = this.bufferedIndex(index);
         this.limited = ready !== index;
         if (this.limited) requestRender();
         index = ready;
       } else {
-        this.reverseScale = undefined;
         // Ease the final correction if the destination is available now.
         if (this.limited && playback === 'scrubbing' && index !== this.drawn &&
             this.bufferedIndex(index) === index) {
@@ -266,12 +301,7 @@
           this.seek(index);
           return position;
         }
-        this.running = true;
-        v.play().catch(error => {
-          if (this !== frames || !this.running || error.name === 'AbortError') return;
-          if (error.name === 'NotAllowedError') setPlayback('manual');
-          else this.fallback();
-        });
+        this.start();
       }
       const fraction = v.ended ? 1 : v.currentTime / v.duration;
       this.drawn = Math.min(last, Math.floor(fraction * (last + 1)));
@@ -299,6 +329,8 @@
   let pending = false;
   let previousTime = 0;
   let lastDisplayed = 0;
+  let painted = -1;
+  let resumeOnShow;
 
   function setup() {
     const enabled = !reduced.matches || playback !== 'manual';
@@ -332,15 +364,20 @@
     if (playback === 'playing') {
       // Follow the media clock so buffering never moves the page ahead.
       progress = frames?.video ? frames.advance(progress) : Math.min(1, progress + dt / duration);
-      window.scrollTo({ top: window.scrollY + top + progress * distance, behavior: 'instant' });
+      if (Math.abs(top + progress * distance) > 0.5) {
+        window.scrollTo({ top: window.scrollY + top + progress * distance, behavior: 'instant' });
+      }
       if (progress === 1) setPlayback('manual');
+      else if (frames?.running) frames.nextPicture();
       else requestRender();
     } else {
       // Smooth coarse wheel ticks without delaying release at the sticky boundary.
       if (target === 0 || target === 1 || Math.abs(target - progress) < 0.00025) {
         progress = target;
       } else {
-        progress += (target - progress) * (1 - Math.exp(-dt / 42));
+        // Follow fast gestures closely while still easing single wheel ticks.
+        const smoothing = Math.abs(target - progress) * last > 3 ? 14 : 32;
+        progress += (target - progress) * (1 - Math.exp(-dt / smoothing));
         requestRender();
       }
     }
@@ -354,9 +391,12 @@
       }
     }
 
-    // Start the title hold only when the first full-size frame is on screen.
-    if (playback === 'opening' && frames?.drawn >= 0 && !startTimer) {
-      startTimer = setTimeout(() => setPlayback('playing'), titleHold);
+    if (playback === 'opening' && (frames.video ? frames.readyToStart() : frames.drawn >= 0)) {
+      setPlayback('playing');
+      if (frames.video) {
+        frames.video.autoplay = true;
+        frames.start();
+      }
     }
     // Wait for both scroll easing and the full-resolution landing frame.
     // The next render starts with zero elapsed time at this exact position.
@@ -365,16 +405,16 @@
       setPlayback('playing');
     }
     const displayed = frames?.drawn >= 0 ? lastDisplayed : 0;
-    const touring = displayed > 1 || playback === 'playing';
-    footer.classList.toggle('in-tour', touring);
+    if (painted === displayed && !reduced.matches) return;
+    painted = displayed;
+    footer.classList.toggle('in-tour', displayed > 1);
     const chapter = chapters.findLastIndex(([start])=>start<=displayed+1);
     if (chapter !== activeChapter) {
       activeChapter = chapter;
       status.textContent = String(chapter+1).padStart(2,'0')+'  /  '+chapters[chapter][1];
     }
     hero.style.setProperty('--progress', displayed / last);
-    const exit = reduced.matches ? Number(progress > 0)
-      : displayed > fadeFrame ? 1 : clamp(progress * last / fadeFrame);
+    const exit = reduced.matches ? Number(progress > 0) : clamp(displayed / fadeFrame);
     intro.style.opacity = 1 - smooth(exit);
     intro.style.setProperty('--depth', -270 * exit + 'px');
     intro.inert = exit > 0.5;
@@ -411,7 +451,7 @@
   }
 
   function pauseTour() {
-    // Let the next scroll resume after a gallery visit or a tab switch.
+    // Gallery visits stay still until the visitor scrolls again.
     if (playback !== 'paused') setPlayback('manual');
   }
 
@@ -440,9 +480,15 @@
   window.addEventListener('touchcancel', releaseTouch, { passive: true });
   window.addEventListener('pointerdown', event => {
     if (event.target.closest('[data-gallery], [data-enquire]')) return pauseTour();
-    // A tap can stop touch inertia without generating another scroll event.
-    if (event.pointerType === 'touch' && stage.contains(event.target) &&
-        !event.target.closest('a, button')) return scrub();
+    if (stage.contains(event.target) && !event.target.closest('a, button')) {
+      // A plain click must not interrupt the film. A real drag takes over on scroll.
+      if (frames?.blocked && progress < 1 && !reduced.matches) {
+        frames.blocked = false;
+        setPlayback('playing');
+        frames.start();
+      }
+      return;
+    }
     if (playback !== 'paused') takeOver();
   });
   window.addEventListener('keydown', event => {
@@ -454,8 +500,9 @@
   window.addEventListener('scroll', () => {
     // Include inertial scrolling and scrollbar drags, but never re-arm
     // the timer for the player's own scrollTo calls or a gallery jump.
-    if (playback === 'scrubbing' || (playback === 'manual' &&
-        Math.abs(hero.getBoundingClientRect().top + progress * distance) > 1)) scrub();
+    const moved = Math.abs(hero.getBoundingClientRect().top + progress * distance) > 1;
+    if (playback === 'playing' && !moved) return;
+    if (playback === 'scrubbing' || (playback === 'manual' && moved)) scrub();
     requestRender();
   }, { passive: true });
   window.addEventListener('resize', () => {
@@ -476,9 +523,14 @@
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       touching = false;
+      resumeOnShow = ['playing', 'opening', 'scrubbing'].includes(playback) ? playback : undefined;
       pauseTour();
-    }
-    if (!document.hidden) {
+    } else {
+      if (resumeOnShow && !reduced.matches && !document.querySelector('dialog[open]')) {
+        if (resumeOnShow === 'scrubbing') scrub();
+        else setPlayback(resumeOnShow);
+      }
+      resumeOnShow = undefined;
       frames?.fill?.();
       requestRender();
     }
@@ -488,9 +540,19 @@
     frames?.failed?.clear();
     frames?.fill?.();
   });
-  // Only a fresh arrival at the top starts the tour. Preserve deep links,
-  // history navigation and the static cover for reduced motion.
-  const atEntry = (!location.hash || location.hash === '#tour') && window.scrollY === 0;
-  setPlayback(atEntry && !reduced.matches ? 'opening' : 'manual');
+  // Clear a restored scroll offset before expanding the sticky track on reload.
+  // Back/forward navigation, deep links and reduced motion keep their position.
+  const navigation = performance.getEntriesByType('navigation')[0]?.type;
+  const atEntry = (!location.hash || location.hash === '#tour') &&
+    navigation !== 'back_forward' && !reduced.matches;
+  if (atEntry && navigation === 'reload') {
+    history.scrollRestoration = 'manual';
+    window.scrollTo({top: 0, behavior: 'instant'});
+    // Browsers can apply the old offset just after pageshow returns.
+    window.addEventListener('pageshow', () => {
+      requestAnimationFrame(() => { history.scrollRestoration = 'auto'; });
+    }, {once:true});
+  }
+  setPlayback(atEntry && window.scrollY === 0 ? 'opening' : 'manual');
   setup();
 })();
