@@ -149,8 +149,27 @@
     }
   }
 
-  // On remote hosts use one indexed, hardware-decodable movie. The browser
-  // can read it progressively and seek to any 12-frame keyframe group.
+  // Use the existing cover download as a speed sample. Select just one 4K
+  // stream, so scrubbing never switches quality or restarts the download.
+  function streamVariant(file, hevc) {
+    const cover = new URL(file + '.avif', assets);
+    const sample = performance.getEntriesByName(cover.href).at(-1);
+    const threshold = file === 'portrait' ? (hevc ? 16 : 24) : (hevc ? 36 : 55);
+    const cacheKey = 'tour-stream-' + file;
+    let variant = 'compact-';
+    try {
+      if (sample?.transferSize && sample.duration > 0) {
+        const mbps = 8 * sample.encodedBodySize / (1000 * sample.duration);
+        if (mbps >= threshold) variant = '';
+      } else if (sample && sessionStorage.getItem(cacheKey) === 'full') {
+        variant = '';
+      }
+      sessionStorage.setItem(cacheKey, variant ? 'compact' : 'full');
+    } catch { /* Storage is optional. Both streams have the same resolution. */ }
+    return variant;
+  }
+
+  // On remote hosts use one indexed, hardware-decodable movie.
   class Film {
     constructor() {
       this.portrait = portrait.matches;
@@ -167,9 +186,11 @@
       canvas.after(video);
       const file = this.portrait ? 'portrait' : 'landscape';
       const hevc = video.canPlayType('video/mp4; codecs="hvc1.1.6.L153.B0"');
+      const variant = streamVariant(file, hevc);
+      this.lead = variant || this.portrait ? 0.85 : 1.35;
       for (const codec of hevc ? ['hevc', 'avc'] : ['avc']) {
         const source = document.createElement('source');
-        source.src = new URL('tour/' + file + '-' + codec + '.mp4', assets);
+        source.src = new URL('tour/' + file + '-' + variant + codec + '.mp4', assets);
         if (codec === 'avc') source.onerror = () => this.fallback();
         video.append(source);
       }
@@ -195,9 +216,17 @@
       const v = this.video;
       if (this.preloadStopped) return true;
       const buffered = v.buffered.length ? v.buffered.end(0) : 0;
-      // The detailed exterior uses more bytes per second than the rooms.
-      // Start immediately on a cache hit. On a cold load keep a short lead.
-      return buffered >= (this.portrait ? 0.85 : 1.35);
+      if (!buffered || !Number.isFinite(v.duration)) return false;
+      if (buffered >= v.duration - 0.01) return true;
+      // Measure seconds of video arriving per real second. On a slower
+      // connection, wait until the remainder can load during playback.
+      const now = performance.now();
+      this.firstSample ??= {time: now, buffered};
+      const elapsed = (now - this.firstSample.time) / 1000;
+      if (elapsed < 0.28) return buffered >= this.lead;
+      const speed = (buffered - this.firstSample.buffered) / elapsed;
+      const needed = v.duration * (1 - 0.86 * speed);
+      return buffered >= Math.max(this.lead, needed);
     }
 
     dispose() {
