@@ -3,8 +3,7 @@
   const stage = hero.querySelector('.villa__stage');
   const canvas = hero.querySelector('canvas');
   const context = canvas.getContext('2d', { alpha: false });
-  const intro = hero.querySelector('.villa__intro');
-  const hint = hero.querySelector('.villa__hint');
+  const root = document.documentElement;
   const assets = new URL('.', document.currentScript.src);
   const localFile = location.protocol === 'file:';
   const remote = !localFile && !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
@@ -13,10 +12,9 @@
   const last = 299;
   const duration = 10400;
   const resumeDelay = 700;
-  // Finish the exit before the approaching roof reaches the sky area.
-  const fadeFrame = 12;
+  // Begin the closing fade in the final third of a second of the pool shot.
+  const closingFrame = 290;
   const clamp = n => Math.max(0, Math.min(n, 1));
-  const smooth = n => n * n * (3 - 2 * n);
 
   // Scroll speed changes scheduling, never the image size. Both the canvas
   // and its cover use the restored sequence, including when opened from disk.
@@ -149,25 +147,6 @@
     }
   }
 
-  // Use the existing cover download as a speed sample. Select just one 4K
-  // stream, so scrubbing never switches quality or restarts the download.
-  function streamVariant(file, hevc) {
-    const cover = new URL(file + '.avif', assets);
-    const sample = performance.getEntriesByName(cover.href).at(-1);
-    const threshold = file === 'portrait' ? (hevc ? 16 : 24) : (hevc ? 36 : 55);
-    const cacheKey = 'tour-stream-' + file;
-    let variant = 'compact-';
-    try {
-      if (sample?.transferSize && sample.duration > 0) {
-        const mbps = 8 * sample.encodedBodySize / (1000 * sample.duration);
-        if (mbps >= threshold) variant = '';
-      } else if (sample && sessionStorage.getItem(cacheKey) === 'full') {
-        variant = '';
-      }
-      sessionStorage.setItem(cacheKey, variant ? 'compact' : 'full');
-    } catch { /* Storage is optional. Both streams have the same resolution. */ }
-    return variant;
-  }
 
   // On remote hosts use one indexed, hardware-decodable movie.
   class Film {
@@ -175,25 +154,22 @@
       this.portrait = portrait.matches;
       this.drawn = -1;
       this.target = 0;
-      const video = this.video = document.createElement('video');
+      const file = this.portrait ? 'portrait' : 'landscape';
+      const opening = window.villaOpening;
+      window.villaOpening = null;
+      const video = this.video = opening || document.createElement('video');
       video.className = 'villa__film';
       video.setAttribute('aria-hidden', 'true');
       video.disablePictureInPicture = true;
       video.muted = video.defaultMuted = video.playsInline = true;
       video.preload = 'auto';
-      // Keep the video in layout for inline playback while the cover is visible.
-      video.style.opacity = '0';
-      canvas.after(video);
-      const file = this.portrait ? 'portrait' : 'landscape';
-      const hevc = video.canPlayType('video/mp4; codecs="hvc1.1.6.L153.B0"');
-      const variant = streamVariant(file, hevc);
-      this.lead = variant || this.portrait ? 0.85 : 1.35;
-      for (const codec of hevc ? ['hevc', 'avc'] : ['avc']) {
-        const source = document.createElement('source');
-        source.src = new URL('tour/' + file + '-' + variant + codec + '.mp4', assets);
-        if (codec === 'avc') source.onerror = () => this.fallback();
-        video.append(source);
+      this.avc = new URL('tour/' + file + '-rapid-avc.mp4', assets).href;
+      if (!opening || !video.src.includes('/' + file + '-')) {
+        const hevc = video.canPlayType('video/mp4; codecs="hvc1.1.6.L153.B0"');
+        video.src = hevc ? new URL('tour/' + file + '-rapid-hevc.mp4', assets) : this.avc;
       }
+      if (video.readyState >= 2) this.drawn = 0;
+      video.style.opacity = this.drawn === 0 ? '1' : '0';
       video.onerror = () => this.fallback();
       video.onloadeddata = video.onseeked = () => {
         if (this !== frames || video.seeking) return;
@@ -202,46 +178,26 @@
         requestRender();
       };
       video.onended = video.oncanplay = video.onplaying = requestRender;
-      video.onprogress = video.oncanplaythrough = () => {
-        if (this === frames && playback === 'opening') requestRender();
-      };
-      video.onsuspend = () => {
-        // Some mobile browsers only read the metadata until play() is requested.
-        this.preloadStopped = true;
-        requestRender();
-      };
-    }
-
-    readyToStart() {
-      const v = this.video;
-      if (this.preloadStopped) return true;
-      const buffered = v.buffered.length ? v.buffered.end(0) : 0;
-      if (!buffered || !Number.isFinite(v.duration)) return false;
-      if (buffered >= v.duration - 0.01) return true;
-      // Measure seconds of video arriving per real second. On a slower
-      // connection, wait until the remainder can load during playback.
-      const now = performance.now();
-      this.firstSample ??= {time: now, buffered};
-      const elapsed = (now - this.firstSample.time) / 1000;
-      if (elapsed < 0.28) return buffered >= this.lead;
-      const speed = (buffered - this.firstSample.buffered) / elapsed;
-      // On marginal connections the first burst can overstate sustained speed.
-      // Keep a larger reserve for the final pool shot when throughput varies.
-      const margin = 0.58 + 0.28 * clamp((speed - 0.95) / 0.55);
-      const needed = v.duration * (1 - margin * speed);
-      return buffered >= Math.max(this.lead, needed);
+      canvas.after(video);
+      if (video.error) queueMicrotask(() => this.fallback());
     }
 
     dispose() {
       this.pause();
       this.video.remove();
-      this.video.replaceChildren();
+      this.video.removeAttribute('src');
       this.video.load();
     }
 
     fallback() {
       if (this !== frames) return;
+      if (this.video.src !== this.avc) {
+        this.video.src = this.avc;
+        if (this.running) this.start();
+        return;
+      }
       this.dispose();
+      root.classList.remove('tour-video');
       frames = new Frames();
       requestRender();
     }
@@ -256,9 +212,10 @@
 
     start() {
       const v = this.video;
+      const source = v.src;
       this.running = true;
       v.play().catch(error => {
-        if (this !== frames || !this.running || error.name === 'AbortError') return;
+        if (this !== frames || v.src !== source || !this.running || error.name === 'AbortError') return;
         if (error.name === 'NotAllowedError') {
           this.blocked = true;
           setPlayback('manual');
@@ -347,11 +304,6 @@
       ? new Film() : new Frames();
   }
 
-  const footer = hero.querySelector('.tour-tools');
-  const status = hero.querySelector('.tour-place');
-  const chapters = [[1,'Arrival'],[48,'Entrance'],[72,'Living room'],[110,'Kitchen & dining'],
-    [153,'Bedroom'],[186,'Bathroom'],[238,'Pool terrace']];
-  let activeChapter;
   let frames;
   let distance;
   let progress = 0;
@@ -367,12 +319,19 @@
   function setup() {
     const enabled = !reduced.matches || playback !== 'manual';
     hero.classList.toggle('is-scrubbable', enabled);
-    hint.hidden = reduced.matches && playback === 'manual';
+    root.classList.toggle('tour-motion', !reduced.matches);
     distance = hero.offsetHeight - stage.offsetHeight;
     frames?.dispose();
     frames = enabled ? createFrames() : null;
+    root.classList.toggle('tour-video', !!frames?.video);
+    painted = -1;
     canvas.hidden = true;
     progress = distance ? clamp(-hero.getBoundingClientRect().top / distance) : 0;
+    if (playback === 'opening' && frames?.video && !document.hidden) {
+      // Ask for playback immediately. The decoder starts on its first playable data.
+      setPlayback('playing');
+      frames.start();
+    }
     requestRender();
   }
 
@@ -423,12 +382,8 @@
       }
     }
 
-    if (playback === 'opening' && (frames.video ? frames.readyToStart() : frames.drawn >= 0)) {
+    if (playback === 'opening' && frames?.drawn >= 0) {
       setPlayback('playing');
-      if (frames.video) {
-        frames.video.autoplay = true;
-        frames.start();
-      }
     }
     // Wait for both scroll easing and the full-resolution landing frame.
     // The next render starts with zero elapsed time at this exact position.
@@ -437,19 +392,10 @@
       setPlayback('playing');
     }
     const displayed = frames?.drawn >= 0 ? lastDisplayed : 0;
-    if (painted === displayed && !reduced.matches) return;
+    if (painted === displayed) return;
     painted = displayed;
-    footer.classList.toggle('in-tour', displayed > 1);
-    const chapter = chapters.findLastIndex(([start])=>start<=displayed+1);
-    if (chapter !== activeChapter) {
-      activeChapter = chapter;
-      status.textContent = String(chapter+1).padStart(2,'0')+'  /  '+chapters[chapter][1];
-    }
     hero.style.setProperty('--progress', displayed / last);
-    const exit = reduced.matches ? Number(progress > 0) : clamp(displayed / fadeFrame);
-    intro.style.opacity = 1 - smooth(exit);
-    intro.style.setProperty('--depth', -270 * exit + 'px');
-    intro.inert = exit > 0.5;
+    root.classList.toggle('tour-finale', displayed >= closingFrame);
   }
 
   function setPlayback(mode) {
@@ -457,7 +403,6 @@
     startTimer = undefined;
     playback = mode;
     if (mode !== 'playing') frames?.pause?.();
-    if (reduced.matches && mode === 'manual') hint.hidden = true;
     previousTime = 0;
     requestRender();
   }

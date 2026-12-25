@@ -36,9 +36,17 @@ svg {display:block;width:19px;height:19px;stroke:currentColor;stroke-width:1.55;
   height:var(--mast);
   z-index:10;
   padding:0 var(--gutter);
-  transition:transform .3s,background-color .25s;
+  transition:opacity .24s ease-out,background-color .25s;
 }
-.mast.away:not(:focus-within) {transform:translateY(-105%);pointer-events:none}
+.tour-motion:not(.tour-finale) .mast:not(.solid):not(.open):not(:has(:focus-visible)) {
+  opacity:0;
+  pointer-events:none;
+}
+.tour-finale .mast:not(.solid):not(.open) {
+  background:linear-gradient(to bottom,rgba(250,248,240,.72),transparent);
+  transition:opacity .8s ease-out .2s,background-color .25s;
+}
+.mast:has(:focus-visible) {background:var(--paper);transition:none}
 .mast.solid,.mast.open {background:var(--paper);border-bottom:1px solid var(--line)}
 .brand {display:flex;align-items:center;justify-self:start;min-height:44px}
 .brand svg {width:clamp(52px,4.3vw,82px);height:auto;aspect-ratio:1.5;stroke-linejoin:miter}

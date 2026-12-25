@@ -44,11 +44,10 @@
   let currentSection;
   function updateHeader(){
     const rect = tour.getBoundingClientRect();
-    const onPage = rect.bottom <= header.offsetHeight+2;
-    const away = !onPage && rect.top < -100;
+    const onPage = rect.bottom < innerHeight - 2;
     header.classList.toggle('solid',onPage);
-    header.classList.toggle('away',away);
-    if (away && header.classList.contains('open')) toggleMenu(false);
+    if (!onPage && document.documentElement.matches('.tour-motion:not(.tour-finale)') &&
+        header.classList.contains('open')) toggleMenu(false);
     const pos = !onPage ? 0 : one('#enquire').getBoundingClientRect().top <= innerHeight*.35
       ? -1 : chapters.findLastIndex(section=>section.getBoundingClientRect().top <= innerHeight*.35);
     if (currentSection===pos) return;
